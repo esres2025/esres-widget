@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ESRES — Редактор схем</title>
+  <style>
+    body{font-family:system-ui;margin:0;background:#f8fafc}
+    .wrap{max-width:1200px;margin:0 auto;padding:16px}
+    .toolbar{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+    .btn{padding:8px 12px;border:1px solid #111827;border-radius:10px;background:#fff;cursor:pointer}
+    .grid{position:relative;height:620px;border:1px solid #e5e7eb;border-radius:12px;background:#f1f5f9;overflow:hidden}
+    .grid::before{
+      content:"";position:absolute;inset:0;
+      background:
+        linear-gradient(to right,#e2e8f0 1px,transparent 1px) 0 0/40px 40px,
+        linear-gradient(to bottom,#e2e8f0 1px,transparent 1px) 0 0/40px 40px;
+      pointer-events:none;
+    }
+    .tbl{position:absolute;background:#ffffff;border:2px solid #2563eb;border-radius:10px;box-shadow:0 2px 6px rgba(0,0,0,.06);cursor:move;user-select:none}
+    .tbl[data-shape=circle]{width:80px;height:80px;border-radius:50%}
+    .tbl[data-shape=rect]{width:120px;height:70px}
+    .lbl{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-weight:600;color:#111827}
+    .sel{outline:2px solid #10b981;outline-offset:2px}
+    .side{border:1px solid #e5e7eb;border-radius:12px;background:#fff;padding:12px}
+    .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0}
+    input,select,textarea{padding:8px;border:1px solid #cbd5e1;border-radius:10px}
+    textarea{width:100%;min-height:100px}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <h2>Редактор схем (без серверов)</h2>
+  <div class="row">
+    <input id="restName" placeholder="Название ресторана" />
+    <input id="contactPhone" placeholder="Телефон владельца" />
+  </div>
+  <div class="toolbar">
+    <button class="btn" id="addRect">Стол (прям)</button>
+    <button class="btn" id="addCircle">Стол (круг)</button>
+    <button class="btn" id="delSel">Удалить выбранный</button>
+    <button class="btn" id="clear">Очистить</button>
+    <span style="margin-left:auto;color:#64748b">Перетаскивайте; двойной клик — смена метки.</span>
+  </div>
+
+  <div class="row" style="display:grid;grid-template-columns:1fr 320px;gap:12px">
+    <div id="canvas" class="grid"></div>
+    <div class="side">
+      <h3>Свойства стола</h3>
+      <div class="row"><span id="selInfo">— не выбран —</span></div>
+      <div class="row"><input id="fLabel" placeholder="Метка (T1)"></div>
+      <div class="row"><input id="fSeats" type="number" min="1" value="4" placeholder="Мест"></div>
+      <div class="row"><input id="fW" type="number" min="20" value="120" placeholder="Ширина (прям.)"></div>
+      <div class="row"><input id="fH" type="number" min="20" value="70" placeholder="Высота (прям.)"></div>
+      <div class="row"><input id="fR" type="number" min="10" value="40" placeholder="Радиус (круг)"></div>
+      <div class="row"><button class="btn" id="apply">Применить</button></div>
+      <hr/>
+      <h3>Данные</h3>
+      <div class="row">
+        <button class="btn" id="makeJson">Сформировать JSON</button>
+        <button class="btn" id="send">Отправить на сайт</button>
+      </div>
+      <textarea id="jsonBox" placeholder='{"tables":[...]}'></textarea>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  const grid = document.getElementById('canvas');
+  const snap=40; const tables=new Map(); let selected=null;
+  const $=(id)=>document.getElementById(id);
+  const uid=()=> 't_'+Math.random().toString(36).slice(2,8);
+  const s=(v)=>Math.round(v/snap)*snap;
+
+  function select(id){
+    selected=id; document.querySelectorAll('.tbl').forEach(e=>e.classList.remove('sel'));
+    if(!id){ $('selInfo').textContent='— не выбран —'; return; }
+    const el=tables.get(id); el.classList.add('sel');
+    $('selInfo').textContent = id+' ('+el.dataset.shape+')';
+    $('fLabel').value = el.meta.label; $('fSeats').value = el.meta.seats;
+    $('fW').value = el.offsetWidth; $('fH').value = el.offsetHeight; $('fR').value = Math.round(el.offsetWidth/2);
+  }
+  function dragify(el){
+    let sx,sy,sl,st,move=false;
+    el.addEventListener('mousedown',e=>{move=true;sx=e.clientX;sy=e.clientY;sl=el.offsetLeft;st=el.offsetTop;e.preventDefault();});
+    window.addEventListener('mousemove',e=>{if(!move)return; el.style.left=Math.max(0,s(sl+e.clientX-sx))+'px'; el.style.top=Math.max(0,s(st+e.clientY-sy))+'px';});
+    window.addEventListener('mouseup',()=>move=false);
+  }
+  function addTable(shape,x=80,y=80){
+    const id=uid(); const el=document.createElement('div'); el.className='tbl'; el.dataset.shape=shape;
+    el.style.left=s(x)+'px'; el.style.top=s(y)+'px';
+    if(shape==='circle'){ el.style.width='80px'; el.style.height='80px'; } else { el.style.width='120px'; el.style.height='70px'; }
+    el.innerHTML='<div class="lbl">T</div>'; el.meta={label:'T',seats:4};
+    el.ondblclick=()=>{const v=prompt('Метка',el.meta.label); if(v!==null){ el.meta.label=v; el.querySelector('.lbl').textContent=v; }};
+    el.onclick=()=>select(id); dragify(el); grid.appendChild(el); tables.set(id,el); select(id);
+  }
+
+  $('addRect').onclick=()=>addTable('rect',100,100);
+  $('addCircle').onclick=()=>addTable('circle',200,120);
+  $('delSel').onclick=()=>{ if(!selected)return; tables.get(selected).remove(); tables.delete(selected); select(null); };
+  $('clear').onclick=()=>{ if(confirm('Очистить?')){ tables.forEach(e=>e.remove()); tables.clear(); select(null);} };
+
+  $('apply').onclick=()=>{
+    if(!selected)return; const el=tables.get(selected); const m=el.meta;
+    m.label=$('fLabel').value||m.label; m.seats=parseInt($('fSeats').value||m.seats,10);
+    if(el.dataset.shape==='rect'){ el.style.width=(parseInt($('fW').value||el.offsetWidth,10))+'px'; el.style.height=(parseInt($('fH').value||el.offsetHeight,10))+'px'; }
+    else { const r=parseInt($('fR').value||40,10); el.style.width=(r*2)+'px'; el.style.height=(r*2)+'px'; }
+    el.querySelector('.lbl').textContent=m.label;
+  };
+
+  function toJSON(){
+    const arr=[]; tables.forEach((el,id)=>{ const shape=el.dataset.shape;
+      const base={id,shape,label:el.meta.label,seats:el.meta.seats,x:el.offsetLeft,y:el.offsetTop};
+      if(shape==='rect'){ base.width=el.offsetWidth;base.height=el.offsetHeight; } else { base.r=Math.round(el.offsetWidth/2); }
+      arr.push(base);
+    });
+    return { restaurant:$('restName').value||'', phone:$('contactPhone').value||'', width:grid.clientWidth, height:grid.clientHeight, tables:arr };
+  }
+  $('makeJson').onclick=()=>{ $('jsonBox').value=JSON.stringify(toJSON(),null,2); };
+
+  // ОТПРАВКА ДАННЫХ В РОДИТЕЛЯ (Tilda)
+  $('send').onclick=()=>{
+    const data = toJSON();
+    window.parent.postMessage({ type:'schema_submit', payload:data }, '*');
+    alert('Схема отправлена на сайт. Проверьте форму/почту на Tilda.');
+  };
+
+  // Сообщим, что готовы (чтобы Tilda могла отреагировать, если нужно)
+  window.parent.postMessage({ type:'editor_ready' }, '*');
+})();
+</script>
+</body>
+</html>

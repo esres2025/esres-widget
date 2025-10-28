@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ESRES — Виджет бронирования</title>
+  <style>
+    body{font-family:system-ui;margin:0;background:#0f0f12;color:#e5e7eb}
+    .wrap{max-width:960px;margin:0 auto;padding:16px}
+    .board{position:relative;border:1px solid #1f2937;border-radius:12px;background:#151823;height:560px;overflow:hidden}
+    .seat{position:absolute;background:#1a2236;border:2px solid #22c55e;border-radius:10px;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:transform .08s}
+    .seat:hover{transform:scale(1.04)}
+    .zoom{position:absolute;right:12px;bottom:12px;display:grid;gap:8px}
+    .zbtn{width:40px;height:40px;border-radius:10px;border:1px solid #e5e7eb;background:#fff;color:#111;cursor:pointer}
+    .muted{color:#94a3b8;font-size:12px}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <h3>Выбор столика</h3>
+  <div id="board" class="board"><div class="muted" style="padding:8px">Загрузка плана…</div></div>
+  <div class="zoom"><button class="zbtn" id="zin">+</button><button class="zbtn" id="zout">−</button></div>
+</div>
+
+<script>
+(function(){
+  // План ожидаем через параметр ?data= (base64 JSON) ИЛИ встраиваем прямо тут:
+  const url=new URL(location.href); const b64=url.searchParams.get('data');
+  let LAYOUT = null;
+  try{
+    LAYOUT = b64 ? JSON.parse(decodeURIComponent(atob(b64))) : null;
+  }catch(e){ LAYOUT = null; }
+  // если не пришло — скажем родителю запросить/подставить:
+  window.parent.postMessage({ type:'widget_ready' }, '*');
+
+  const board=document.getElementById('board'); let zoom=1;
+  function draw(){
+    if(!LAYOUT){ board.innerHTML='<div class="muted" style="padding:8px">Нет данных плана</div>'; return; }
+    board.innerHTML='';
+    board.style.transform=`scale(${zoom})`;
+    board.style.transformOrigin='0 0';
+    board.style.width = (LAYOUT.width||800)+'px';
+    board.style.height= (LAYOUT.height||560)+'px';
+
+    (LAYOUT.tables||[]).forEach(t=>{
+      const el=document.createElement('div'); el.className='seat'; el.dataset.id=t.id; el.textContent=t.label||'';
+      el.style.left=t.x+'px'; el.style.top=t.y+'px';
+      if(t.shape==='rect'){ el.style.width=t.width+'px'; el.style.height=t.height+'px'; el.style.borderRadius='10px'; }
+      else { const d=(t.r*2)+'px'; el.style.width=d; el.style.height=d; el.style.borderRadius='50%'; }
+      el.onclick=()=> window.parent.postMessage({ type:'open_reserve', tableId:t.id, label:t.label||'' }, '*');
+      board.appendChild(el);
+    });
+  }
+
+  document.getElementById('zin').onclick=()=>{ zoom=Math.min(2, zoom+0.1); draw(); };
+  document.getElementById('zout').onclick=()=>{ zoom=Math.max(0.5, zoom-0.1); draw(); };
+
+  // Родитель может прислать нам план:
+  window.addEventListener('message', (e)=>{
+    const d=e.data||{}; if(d.type==='set_layout'){ LAYOUT=d.payload; draw(); }
+  });
+
+  if(LAYOUT) draw();
+})();
+</script>
+</body>
+</html>
